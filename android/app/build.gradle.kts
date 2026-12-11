@@ -47,7 +47,10 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            // Sign local release builds with debug key; CI signs the unsigned AAB once with the release keystore.
+            if (providers.environmentVariable("CI").orNull != "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             // The only native code is AndroidX's prebuilt, already-stripped path
