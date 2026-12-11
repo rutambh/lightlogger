@@ -21,9 +21,16 @@ only native files are Compose's small `libandroidx.graphics.path.so` per ABI.
 
 **Release build type** [Verified]: `isMinifyEnabled`, `isShrinkResources`, R8
 with `proguard-android-optimize.txt` + `proguard-rules.pro` (no custom keeps),
-`ndk.debugSymbolLevel = "NONE"`. **It signs with the debug keystore**
+`ndk.debugSymbolLevel = "SYMBOL_TABLE"`. **It signs with the debug keystore**
 (`signingConfig = signingConfigs.getByName("debug")`) — no release keystore is
 configured.
+
+**Native debug symbols.** The only native code is AndroidX's prebuilt
+`libandroidx.graphics.path.so`, which arrives already stripped (no `.symtab` or
+DWARF), so AGP produces no `native-debug-symbols.zip`. Play's "App Bundle
+contains native code and you've not uploaded debug symbols" message is advisory
+and does not block rollout. Keeping `SYMBOL_TABLE` means any future app-authored
+native code will produce an uploadable symbols zip.
 
 **Size choices** [Verified]: English-only resources (`resourceConfigurations`),
 packaging excludes `DebugProbesKt.bin` and `kotlin-tooling-metadata.json`, IBM

@@ -1,6 +1,7 @@
 package com.plant.lightlogger.ui.screens.result
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,10 +25,14 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +59,8 @@ import com.plant.lightlogger.ui.components.CategoryBadge
 import com.plant.lightlogger.ui.components.ChartSeries
 import com.plant.lightlogger.ui.components.LuxCurveChart
 import com.plant.lightlogger.ui.components.MeadowBadge
+import com.plant.lightlogger.ui.components.ProLockBadge
+import com.plant.lightlogger.ui.components.ProUpgradeDialog
 import com.plant.lightlogger.ui.components.StatPill
 import com.plant.lightlogger.core.formatLux
 import com.plant.lightlogger.ui.theme.LocalMeadowColors
@@ -66,7 +75,7 @@ fun SessionResultScreen(
     session: Session,
     stats: SessionStats,
     thresholds: LightThresholds,
-    onExportCsv: () -> Result<String>,
+    onExportPdf: () -> Result<File>,
     onLogAgain: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -78,6 +87,7 @@ fun SessionResultScreen(
     val cardShape = RoundedCornerShape(24.dp)
     val timestamp = remember(session.startTimeMs) { formatSessionTime(session) }
     val title = session.displayName(spot?.name)
+    var showProUpgrade by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -213,36 +223,51 @@ fun SessionResultScreen(
                         }
                     }
 
-                    if (EditionFlags.canExportCsv) {
+                    if (EditionFlags.canExportPdf) {
                         AppPillButton(
-                            text = "Export CSV",
+                            text = "Export PDF",
                             onClick = {
-                                onExportCsv().onSuccess { csv ->
-                                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                    val file = File(dir, "light_session_${session.id}.csv")
-                                    file.writeText(csv)
+                                onExportPdf().onSuccess { file ->
                                     val uri = FileProvider.getUriForFile(
                                         context,
                                         "${context.packageName}.fileprovider",
                                         file,
                                     )
                                     val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/csv"
+                                        type = "application/pdf"
                                         putExtra(Intent.EXTRA_STREAM, uri)
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(share, "Export Session CSV"))
+                                    context.startActivity(Intent.createChooser(share, "Export Session PDF"))
                                 }
                             },
                             icon = Icons.Filled.Share,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else {
-                        AppPillButton(
-                            text = "Log Again",
-                            onClick = onLogAgain,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        OutlinedButton(
+                            onClick = { showProUpgrade = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, meadow.ctaOutlineBorder),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = meadow.ctaOutlineInk,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Export PDF",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = meadow.ctaOutlineInk,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            ProLockBadge()
+                        }
                     }
                 }
             }
@@ -288,14 +313,24 @@ fun SessionResultScreen(
         }
 
         item {
-            if (EditionFlags.canExportCsv) {
-                AppTonalPillButton(
-                    text = "Log Again",
-                    onClick = onLogAgain,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            AppTonalPillButton(
+                text = "Log Again",
+                onClick = onLogAgain,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
+    }
+
+    if (showProUpgrade) {
+        ProUpgradeDialog(
+            title = "PDF Report Export",
+            body = "Exporting full multi-page PDF reports with charts and sample tables is a Pro feature. Upgrade to Pro to unlock PDF export, unlimited spots, and log comparison.",
+            onDismiss = { showProUpgrade = false },
+            onUpgrade = {
+                showProUpgrade = false
+                EditionFlags.openProStore(context)
+            },
+        )
     }
 }
 

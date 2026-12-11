@@ -12,10 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,21 +37,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.plant.lightlogger.core.EditionFlags
+import com.plant.lightlogger.domain.model.ThemeMode
 import com.plant.lightlogger.ui.components.AppBodyText
 import com.plant.lightlogger.ui.components.AppCriticalText
 import com.plant.lightlogger.ui.components.AppHeadingText
 import com.plant.lightlogger.ui.components.AppLabelText
+import com.plant.lightlogger.ui.components.AppPillButton
+import com.plant.lightlogger.ui.components.BrandMark
 import com.plant.lightlogger.ui.theme.LocalMeadowColors
 import com.plant.lightlogger.ui.theme.LocalMeadowTypography
 
 @Composable
 fun SettingsScreen(
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onDeleteAllData: () -> Unit,
     onOpenDisclaimer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val meadow = LocalMeadowColors.current
     val type = LocalMeadowTypography.current
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -69,14 +86,84 @@ fun SettingsScreen(
 
         item {
             SettingsCard(title = "Edition", shape = cardShape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrandMark(modifier = Modifier.size(44.dp))
+                    AppBodyText(
+                        text = if (EditionFlags.isPro) {
+                            "Pro edition: unlimited spots, the ${EditionFlags.historyLimit} most recent logs kept in History, log comparison, and PDF report export."
+                        } else {
+                            "Lite edition: 1 spot and the 2 most recent logs. Upgrade to Pro for unlimited spots, ${EditionFlags.historyLimit} logs in History, comparison, and PDF report export."
+                        },
+                        color = meadow.inkSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (!EditionFlags.isPro) {
+                    AppPillButton(
+                        text = "Upgrade to Pro",
+                        onClick = { EditionFlags.openProStore(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsCard(title = "Appearance", shape = cardShape) {
                 AppBodyText(
-                    text = if (EditionFlags.isPro) {
-                        "Pro edition: unlimited spots, the ${EditionFlags.historyLimit} most recent logs kept in History, and CSV export."
-                    } else {
-                        "Lite edition: 1 spot and the 2 most recent logs. Upgrade to Pro for unlimited spots, ${EditionFlags.historyLimit} logs in History, and CSV export."
-                    },
+                    "Match system theme, or switch between light and dark.",
                     color = meadow.inkSecondary,
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        val selected = themeMode == mode
+                        val icon = when (mode) {
+                            ThemeMode.SYSTEM -> Icons.Filled.PhoneAndroid
+                            ThemeMode.LIGHT -> Icons.Filled.LightMode
+                            ThemeMode.DARK -> Icons.Filled.DarkMode
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .semantics { contentDescription = "${mode.label} theme" }
+                                .selectable(
+                                    selected = selected,
+                                    onClick = { onThemeModeChange(mode) },
+                                    role = Role.RadioButton,
+                                ),
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) meadow.ctaTonal else meadow.pillNeutral,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) meadow.borderSubtle else meadow.borderCard,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                    tint = if (selected) meadow.onCtaTonal else meadow.inkSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -163,6 +250,7 @@ private fun SettingsLinkCard(
     shape: RoundedCornerShape,
     onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
     val meadow = LocalMeadowColors.current
     Surface(
         onClick = onClick,
@@ -197,6 +285,7 @@ private fun SettingsCard(
     shape: RoundedCornerShape,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
     val meadow = LocalMeadowColors.current
     Surface(
         modifier = Modifier

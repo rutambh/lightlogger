@@ -1,7 +1,11 @@
 package com.plant.lightlogger.ui.screens.history
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.plant.lightlogger.core.EditionFlags
@@ -71,6 +78,8 @@ import com.plant.lightlogger.ui.components.CategoryBadge
 import com.plant.lightlogger.ui.components.ChartSeries
 import com.plant.lightlogger.ui.components.HeaderRow
 import com.plant.lightlogger.ui.components.LuxCurveChart
+import com.plant.lightlogger.ui.components.ProLockBadge
+import com.plant.lightlogger.ui.components.ProUpgradeDialog
 import com.plant.lightlogger.ui.components.StatCapsule
 import com.plant.lightlogger.ui.theme.LocalMeadowColors
 import com.plant.lightlogger.ui.theme.LocalMeadowTypography
@@ -94,6 +103,7 @@ fun HistoryScreen(
     onGoToSpots: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val meadow = LocalMeadowColors.current
     val spotsById = remember(spots) { spots.associateBy { it.id } }
     val baseSessions = remember(sessions) {
@@ -118,24 +128,31 @@ fun HistoryScreen(
     val selectedType = baseSessions.firstOrNull { it.id in selectedIds }?.logType
     var editingSession by remember { mutableStateOf<Session?>(null) }
     var pendingDelete by remember { mutableStateOf<Session?>(null) }
+    var showCompareProDialog by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     val toggleSelection: (String) -> Unit = { id ->
-        val target = baseSessions.firstOrNull { it.id == id }
-        if (target != null) {
-            val next = selectedIds.toMutableSet()
-            next.retainAll(visibleIds)
-            if (id in next) {
-                next.remove(id)
-            } else if (next.size < 2) {
-                val firstType = baseSessions.firstOrNull { it.id in next }?.logType
-                if (firstType == null || firstType == target.logType) next.add(id)
+        if (!EditionFlags.canCompare) {
+            showCompareProDialog = true
+        } else {
+            val target = baseSessions.firstOrNull { it.id == id }
+            if (target != null) {
+                val next = selectedIds.toMutableSet()
+                next.retainAll(visibleIds)
+                if (id in next) {
+                    next.remove(id)
+                } else if (next.size < 2) {
+                    val firstType = baseSessions.firstOrNull { it.id in next }?.logType
+                    if (firstType == null || firstType == target.logType) next.add(id)
+                }
+                onSelectionChange(next)
             }
-            onSelectionChange(next)
         }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -209,8 +226,12 @@ fun HistoryScreen(
                 selectedCount = selectedSessions.size,
                 selectedType = selectedType,
                 activeType = activeType,
+                isLocked = !EditionFlags.canCompare,
+                onVerticalDrag = { delta -> listState.dispatchRawDelta(-delta) },
                 onCompare = {
-                    if (selectedSessions.size == 2) {
+                    if (!EditionFlags.canCompare) {
+                        showCompareProDialog = true
+                    } else if (selectedSessions.size == 2) {
                         val first = selectedSessions[0]
                         val second = selectedSessions[1]
                         if (first.logType == second.logType) onCompare(first, second)
@@ -218,6 +239,18 @@ fun HistoryScreen(
                 },
             )
         }
+    }
+
+    if (showCompareProDialog) {
+        ProUpgradeDialog(
+            title = "Compare Logs",
+            body = "Side-by-side light curve comparison is a Pro feature. Upgrade to Pro to compare sessions, unlock unlimited spots, and export PDF reports.",
+            onDismiss = { showCompareProDialog = false },
+            onUpgrade = {
+                showCompareProDialog = false
+                EditionFlags.openProStore(context)
+            },
+        )
     }
 
     editingSession?.let { session ->
@@ -288,9 +321,14 @@ private fun HistoryCard(
     val type = LocalMeadowTypography.current
     val reflow = LocalDensity.current.fontScale > 1.3f
     val shape = RoundedCornerShape(24.dp)
-    val title = session.displayName(spot?.name)
-    val peak = session.samples.maxOfOrNull { it.lux } ?: 0.0
-    val average = if (session.samples.isEmpty()) 0.0 else session.samples.map { it.lux }.average()
+    val title = remember(session.id, session.label, spot?.name) { session.displayName(spot?.name) }
+    val timeText = remember(session.id, session.startTimeMs, session.endTimeMs, session.samples.size) {
+        formatSessionTime(session)
+    }
+    val peak = remember(session.id, session.samples.size) { session.samples.maxOfOrNull { it.lux } ?: 0.0 }
+    val average = remember(session.id, session.samples.size) {
+        if (session.samples.isEmpty()) 0.0 else session.samples.map { it.lux }.average()
+    }
 
     Card(
         onClick = onOpen,
@@ -320,7 +358,7 @@ private fun HistoryCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AppBodyText(
-                        text = formatSessionTime(session),
+                        text = timeText,
                         modifier = Modifier.weight(1f),
                         color = meadow.inkMuted,
                         style = MaterialTheme.typography.labelLarge,
@@ -382,7 +420,8 @@ private fun HistoryCard(
             ) {
                 CompareSelectionChip(
                     selected = selected,
-                    enabled = selectionEnabled || selected,
+                    enabled = if (EditionFlags.canCompare) (selectionEnabled || selected) else true,
+                    isLocked = !EditionFlags.canCompare,
                     onClick = onToggleSelect,
                 )
                 Spacer(Modifier.weight(1f))
@@ -448,6 +487,7 @@ private fun HistoryTypeChip(
 private fun CompareSelectionChip(
     selected: Boolean,
     enabled: Boolean,
+    isLocked: Boolean,
     onClick: () -> Unit,
 ) {
     val meadow = LocalMeadowColors.current
@@ -461,10 +501,18 @@ private fun CompareSelectionChip(
         enabled = enabled,
         onClick = onClick,
         label = {
-            AppLabelText(
-                text = if (selected) "Selected" else "Compare",
-                color = if (selected) meadow.onCtaTonal else meadow.inkSecondary,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AppLabelText(
+                    text = if (selected) "Selected" else "Compare",
+                    color = if (selected) meadow.onCtaTonal else meadow.inkSecondary,
+                )
+                if (isLocked) {
+                    ProLockBadge()
+                }
+            }
         },
         leadingIcon = {
             Icon(
@@ -501,10 +549,20 @@ private fun CompareActionBar(
     selectedCount: Int,
     selectedType: LogType?,
     activeType: LogType?,
+    isLocked: Boolean,
+    onVerticalDrag: (Float) -> Unit,
     onCompare: () -> Unit,
 ) {
     val meadow = LocalMeadowColors.current
-    Surface(color = meadow.navBackground, modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        color = meadow.navBackground,
+        modifier = Modifier
+            .fillMaxWidth()
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta -> onVerticalDrag(delta) },
+            ),
+    ) {
         Column {
             Box(
                 modifier = Modifier
@@ -516,25 +574,55 @@ private fun CompareActionBar(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AppLabelText(
-                    text = when (selectedCount) {
-                        0 -> if (activeType != null) {
-                            "Select two ${activeType.label} logs to compare"
-                        } else {
-                            "Select two logs of the same duration"
-                        }
-                        1 -> "1 ${selectedType?.label ?: ""} log selected - choose another ${selectedType?.label ?: ""} log"
-                        else -> "2 ${selectedType?.label ?: ""} logs selected - ready to compare"
-                    },
-                    color = if (selectedCount == 2) meadow.onCtaTonal else meadow.inkMuted,
-                )
-                AppPillButton(
-                    text = "Compare selected logs",
-                    onClick = onCompare,
-                    enabled = selectedCount == 2,
-                    icon = Icons.AutoMirrored.Filled.CompareArrows,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (isLocked) {
+                    AppLabelText(
+                        text = "Side-by-side log comparison is available in Pro",
+                        color = meadow.inkMuted,
+                    )
+                    OutlinedButton(
+                        onClick = onCompare,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, meadow.ctaOutlineBorder),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = meadow.ctaOutlineInk,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Compare selected logs",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = meadow.ctaOutlineInk,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        ProLockBadge()
+                    }
+                } else {
+                    AppLabelText(
+                        text = when (selectedCount) {
+                            0 -> if (activeType != null) {
+                                "Select two ${activeType.label} logs to compare"
+                            } else {
+                                "Select two logs of the same duration"
+                            }
+                            1 -> "1 ${selectedType?.label ?: ""} log selected - choose another ${selectedType?.label ?: ""} log"
+                            else -> "2 ${selectedType?.label ?: ""} logs selected - ready to compare"
+                        },
+                        color = if (selectedCount == 2) meadow.onCtaTonal else meadow.inkMuted,
+                    )
+                    AppPillButton(
+                        text = "Compare selected logs",
+                        onClick = onCompare,
+                        enabled = selectedCount == 2,
+                        icon = Icons.AutoMirrored.Filled.CompareArrows,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }

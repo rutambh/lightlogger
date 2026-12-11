@@ -9,6 +9,7 @@ import com.plant.lightlogger.domain.model.Sample
 import com.plant.lightlogger.domain.model.Session
 import com.plant.lightlogger.domain.model.SessionStats
 import com.plant.lightlogger.domain.model.Spot
+import com.plant.lightlogger.domain.model.ThemeMode
 import com.plant.lightlogger.domain.model.ZoneBreakdown
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,9 @@ class LightLoggerRepository(private val context: Context) {
 
     private val _thresholds = MutableStateFlow(LightThresholds())
     val thresholds: StateFlow<LightThresholds> = _thresholds.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private var seq = 1L
 
@@ -134,17 +138,28 @@ class LightLoggerRepository(private val context: Context) {
     fun analyzeSession(session: Session): SessionStats =
         SessionAnalyzer.analyze(session.samples, session.intervalSeconds, _thresholds.value)
 
-    fun exportSessionCsv(session: Session): Result<String> {
-        if (!EditionFlags.canExportCsv) {
-            return Result.failure(IllegalStateException("Pro edition required for CSV export"))
+    fun exportSessionPdf(session: Session): Result<File> {
+        if (!EditionFlags.canExportPdf) {
+            return Result.failure(IllegalStateException("Pro edition required for PDF export"))
         }
-        val sb = StringBuilder("timestamp_ms,lux,is_saturated\n")
-        session.samples.forEach { s ->
-            sb.append(s.timestampMs).append(',')
-                .append(String.format("%.2f", s.lux)).append(',')
-                .append(s.isSaturated).append('\n')
+        return runCatching {
+            val spot = _spots.value.firstOrNull { it.id == session.spotId }
+            val stats = analyzeSession(session)
+            PdfReportGenerator.generate(
+                context = context,
+                session = session,
+                spot = spot,
+                stats = stats,
+                thresholds = _thresholds.value,
+            )
         }
-        return Result.success(sb.toString())
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        if (_themeMode.value != mode) {
+            _themeMode.value = mode
+            saveToDisk()
+        }
     }
 
     fun deleteAllData() {
@@ -157,6 +172,7 @@ class LightLoggerRepository(private val context: Context) {
 
     private fun serializeState(): JSONObject = JSONObject().apply {
         put("seq", seq)
+        put("themeMode", _themeMode.value.name)
         put("thresholds", JSONObject().apply {
             put("lowMax", _thresholds.value.lowMax)
             put("mediumMax", _thresholds.value.mediumMax)
@@ -194,6 +210,9 @@ class LightLoggerRepository(private val context: Context) {
 
     private fun deserializeState(root: JSONObject) {
         seq = root.optLong("seq", 1L)
+        _themeMode.value = runCatching {
+            ThemeMode.valueOf(root.optString("themeMode", ThemeMode.SYSTEM.name))
+        }.getOrDefault(ThemeMode.SYSTEM)
         root.optJSONObject("thresholds")?.let { t ->
             _thresholds.value = LightThresholds(
                 lowMax = t.optDouble("lowMax", 500.0),

@@ -75,14 +75,13 @@ import com.plant.lightlogger.sensor.AmbientLightMonitor
 import com.plant.lightlogger.ui.components.AppBodyText
 import com.plant.lightlogger.ui.components.AppHeadingText
 import com.plant.lightlogger.ui.components.AppLabelText
-import com.plant.lightlogger.ui.components.AppOutlinePillButton
 import com.plant.lightlogger.ui.components.AppPillButton
 import com.plant.lightlogger.ui.components.AppTonalPillButton
 import com.plant.lightlogger.ui.components.CategoryBadge
 import com.plant.lightlogger.ui.components.ChartSeries
 import com.plant.lightlogger.ui.components.HeaderRow
 import com.plant.lightlogger.ui.components.LuxCurveChart
-import com.plant.lightlogger.ui.components.ReflowActionGroup
+import com.plant.lightlogger.ui.components.ProUpgradeDialog
 import com.plant.lightlogger.ui.components.StatCapsule
 import com.plant.lightlogger.core.formatLux
 import com.plant.lightlogger.ui.theme.LocalMeadowColors
@@ -105,7 +104,6 @@ fun SpotsScreen(
 ) {
     val context = LocalContext.current
     val meadow = LocalMeadowColors.current
-    val liveLux by monitor.currentLux.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingSpot by remember { mutableStateOf<Spot?>(null) }
     var showProLimitDialog by remember { mutableStateOf(false) }
@@ -113,16 +111,6 @@ fun SpotsScreen(
     DisposableEffect(monitor) {
         monitor.start()
         onDispose { monitor.stop() }
-    }
-
-    val liveCategory = remember(liveLux, thresholds) {
-        val lx = liveLux.toDouble()
-        when {
-            lx < thresholds.lowMax -> LightCategory.Low
-            lx < thresholds.mediumMax -> LightCategory.Medium
-            lx < thresholds.brightMax -> LightCategory.BrightIndirect
-            else -> LightCategory.Direct
-        }
     }
 
     val addSpot = {
@@ -156,9 +144,8 @@ fun SpotsScreen(
 
         item(span = { GridItemSpan(maxLineSpan) }) {
             LiveSensorCard(
-                liveLux = liveLux,
-                category = liveCategory,
-                hasSensor = monitor.capabilities.hasLightSensor,
+                monitor = monitor,
+                thresholds = thresholds,
                 onQuickCheck = onQuickCheck,
             )
         }
@@ -176,7 +163,6 @@ fun SpotsScreen(
                     thresholds = thresholds,
                     onOpenResult = { latest?.let { onOpenSpotResult(spot, it) } },
                     onStartLogging = { onStartLoggingForSpot(spot) },
-                    onQuickCheck = onQuickCheck,
                     onEdit = { editingSpot = spot },
                     onDelete = { onDeleteSpot(spot.id) },
                 )
@@ -211,33 +197,13 @@ fun SpotsScreen(
     }
 
     if (showProLimitDialog) {
-        val installed = EditionFlags.isProInstalled(context)
-        AlertDialog(
-            onDismissRequest = { showProLimitDialog = false },
-            containerColor = meadow.card,
-            shape = RoundedCornerShape(24.dp),
-            title = { AppHeadingText("Unlimited Spots in Pro") },
-            text = {
-                AppBodyText(
-                    "Lite supports 1 saved spot and keeps the 2 most recent logs. Upgrade to Pro for unlimited spots, ${EditionFlags.historyLimit} logs in History, and CSV export."
-                )
-            },
-            confirmButton = {
-                AppPillButton(
-                    text = if (installed) "Open Pro" else "Get Pro",
-                    onClick = {
-                        showProLimitDialog = false
-                        EditionFlags.openProOrStore(context)
-                    },
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showProLimitDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    AppLabelText("Not Now", color = meadow.inkSecondary)
-                }
+        ProUpgradeDialog(
+            title = "Unlimited Spots",
+            body = "Lite supports 1 saved spot and keeps the 2 most recent logs. Upgrade to Pro for unlimited spots, ${EditionFlags.historyLimit} logs in History, comparison, and PDF report export.",
+            onDismiss = { showProLimitDialog = false },
+            onUpgrade = {
+                showProLimitDialog = false
+                EditionFlags.openProStore(context)
             },
         )
     }
@@ -245,11 +211,21 @@ fun SpotsScreen(
 
 @Composable
 private fun LiveSensorCard(
-    liveLux: Float,
-    category: LightCategory,
-    hasSensor: Boolean,
+    monitor: AmbientLightMonitor,
+    thresholds: LightThresholds,
     onQuickCheck: () -> Unit,
 ) {
+    val liveLux by monitor.currentLux.collectAsState()
+    val hasSensor = monitor.capabilities.hasLightSensor
+    val category = remember(liveLux, thresholds) {
+        val lx = liveLux.toDouble()
+        when {
+            lx < thresholds.lowMax -> LightCategory.Low
+            lx < thresholds.mediumMax -> LightCategory.Medium
+            lx < thresholds.brightMax -> LightCategory.BrightIndirect
+            else -> LightCategory.Direct
+        }
+    }
     val meadow = LocalMeadowColors.current
     val type = LocalMeadowTypography.current
     val reflow = LocalDensity.current.fontScale > 1.3f
@@ -443,7 +419,6 @@ private fun SpotCard(
     thresholds: LightThresholds,
     onOpenResult: () -> Unit,
     onStartLogging: () -> Unit,
-    onQuickCheck: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -536,48 +511,44 @@ private fun SpotCard(
                 )
             }
 
-            ReflowActionGroup(
-                modifier = Modifier.fillMaxWidth(),
-                rowContent = {
-                    AppTonalPillButton(
-                        text = "Start",
-                        onClick = onStartLogging,
-                        icon = Icons.Filled.PlayArrow,
-                        modifier = Modifier.weight(1f),
-                    )
-                    AppOutlinePillButton(
-                        text = "30s Check",
-                        onClick = onQuickCheck,
-                        icon = Icons.Filled.Timer,
-                        modifier = Modifier.weight(1f),
-                    )
-                },
-                columnContent = {
+            if (reflow) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppTonalPillButton(
                         text = "Start",
                         onClick = onStartLogging,
                         icon = Icons.Filled.PlayArrow,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    AppOutlinePillButton(
-                        text = "30s Check",
-                        onClick = onQuickCheck,
-                        icon = Icons.Filled.Timer,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                },
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Filled.Edit, contentDescription = "Edit spot ${spot.name}", tint = meadow.inkMuted)
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        IconButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit spot ${spot.name}", tint = meadow.inkMuted)
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Delete spot ${spot.name}", tint = meadow.inkMuted)
+                        }
+                    }
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Delete spot ${spot.name}", tint = meadow.inkMuted)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AppTonalPillButton(
+                        text = "Start",
+                        onClick = onStartLogging,
+                        icon = Icons.Filled.PlayArrow,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit spot ${spot.name}", tint = meadow.inkMuted)
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete spot ${spot.name}", tint = meadow.inkMuted)
+                    }
                 }
             }
         }

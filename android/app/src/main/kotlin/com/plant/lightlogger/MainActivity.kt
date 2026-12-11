@@ -9,11 +9,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.plant.lightlogger.app.LightLoggerApp
 import com.plant.lightlogger.data.LightLoggerRepository
+import com.plant.lightlogger.domain.model.ThemeMode
 import com.plant.lightlogger.sensor.AmbientLightMonitor
 import com.plant.lightlogger.ui.theme.LocalMeadowColors
 import com.plant.lightlogger.ui.theme.WindowLightLoggerTheme
@@ -26,7 +29,12 @@ class MainActivity : ComponentActivity() {
         val lightMonitor = AmbientLightMonitor(applicationContext)
 
         setContent {
-            val darkTheme = isSystemInDarkTheme()
+            val themeMode by repository.themeMode.collectAsState()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
             WindowLightLoggerTheme(darkTheme = darkTheme) {
                 SystemBarsEffect(darkTheme = darkTheme)
                 LightLoggerApp(

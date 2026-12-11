@@ -47,9 +47,12 @@ android {
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
-            ndk.debugSymbolLevel = "NONE"
+            // The only native code is AndroidX's prebuilt, already-stripped path
+            // library. Keep SYMBOL_TABLE so future native code yields a symbols zip.
+            ndk.debugSymbolLevel = "SYMBOL_TABLE"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -84,7 +87,7 @@ tasks.configureEach {
             rootApkDir.mkdirs()
             val apkOutDir = layout.buildDirectory.dir("outputs/apk").get().asFile
             apkOutDir.walkTopDown()
-                .filter { it.isFile && it.extension == "apk" }
+                .filter { it.isFile && it.extension == "apk" && !it.name.endsWith("-unsigned.apk") }
                 .forEach { apkFile ->
                     apkFile.copyTo(File(rootApkDir, apkFile.name), overwrite = true)
                 }

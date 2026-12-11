@@ -1,7 +1,7 @@
 package com.plant.lightlogger.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,27 +12,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.plant.lightlogger.R
 import com.plant.lightlogger.ui.theme.LocalMeadowColors
 import com.plant.lightlogger.ui.theme.LocalMeadowTypography
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun AppPillButton(
@@ -134,30 +140,19 @@ fun AppOutlinePillButton(
     }
 }
 
-/** The Light Logger radial starburst emblem from the design reference. */
+/** The Light Logger app emblem (Lite/Pro flavor icon). */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun BrandMark(
     modifier: Modifier = Modifier,
     color: Color = LocalMeadowColors.current.onCtaTonal,
 ) {
-    Canvas(modifier = modifier) {
-        val radius = size.minDimension / 2f
-        val center = Offset(size.width / 2f, size.height / 2f)
-        drawCircle(color = color, radius = radius * 0.22f, center = center)
-        val stroke = 1.5.dp.toPx()
-        repeat(16) { index ->
-            val angle = Math.toRadians(index * 22.5).toFloat()
-            val inner = radius * 0.42f
-            val outer = if (index % 2 == 0) radius * 0.96f else radius * 0.78f
-            drawLine(
-                color = color,
-                start = Offset(center.x + cos(angle) * inner, center.y + sin(angle) * inner),
-                end = Offset(center.x + cos(angle) * outer, center.y + sin(angle) * outer),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
+    Image(
+        painter = painterResource(R.drawable.ic_brand_logo),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(RoundedCornerShape(7.dp)),
+    )
 }
 
 /** Compact mono-numeral stat capsule used under the lux charts. */
@@ -269,4 +264,78 @@ fun HeaderRow(
         }
         trailing?.invoke()
     }
+}
+
+/** Pill badge matching the locked PRO indicator (padlock + PRO). */
+@Composable
+fun ProLockBadge(modifier: Modifier = Modifier) {
+    val meadow = LocalMeadowColors.current
+    val bgColor = if (meadow.isDark) Color(0x2E7EC8F8) else Color(0xFFCDE7FA)
+    val inkColor = if (meadow.isDark) Color(0xFFAAD9FA) else Color(0xFF0A2538)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = bgColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = "Pro feature",
+                tint = inkColor,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = "PRO",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                ),
+                color = inkColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+fun ProUpgradeDialog(
+    title: String,
+    body: String,
+    onDismiss: () -> Unit,
+    onUpgrade: () -> Unit,
+) {
+    val meadow = LocalMeadowColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = meadow.card,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ProLockBadge()
+                AppHeadingText(title)
+            }
+        },
+        text = { AppBodyText(body, color = meadow.inkSecondary) },
+        confirmButton = {
+            AppPillButton(
+                text = "Upgrade to Pro",
+                onClick = onUpgrade,
+            )
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                AppLabelText("Not Now", color = meadow.inkSecondary)
+            }
+        },
+    )
 }

@@ -37,6 +37,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,11 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.plant.lightlogger.data.LightLoggerRepository
 import com.plant.lightlogger.domain.model.Session
 import com.plant.lightlogger.domain.model.Spot
@@ -86,6 +91,7 @@ fun LightLoggerApp(
     val spots by repository.spots.collectAsState()
     val sessions by repository.sessions.collectAsState()
     val thresholds by repository.thresholds.collectAsState()
+    val themeMode by repository.themeMode.collectAsState()
 
     var currentTab by remember { mutableStateOf(TopTab.Spots) }
     var setupForSpot by remember { mutableStateOf<Spot?>(null) }
@@ -105,11 +111,31 @@ fun LightLoggerApp(
 
     // Back always steps one page back instead of closing the app.
     BackHandler(enabled = inLogging) { showCancelLoggingConfirm = true }
-    BackHandler(enabled = inCompare) { compareSessions = null }
+    BackHandler(enabled = inCompare) {
+        compareSessions = null
+        selectedSessionIds = emptySet()
+    }
     BackHandler(enabled = inResult) { activeResult = null }
     BackHandler(enabled = inDisclaimer) { showDisclaimer = false }
     BackHandler(enabled = showChrome && !showSetupSheet && currentTab != TopTab.Spots) {
         currentTab = TopTab.Spots
+    }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab != TopTab.History) {
+            selectedSessionIds = emptySet()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                selectedSessionIds = emptySet()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val sessionsBySpot = remember(sessions) { sessions.groupBy { it.spotId } }
@@ -190,7 +216,10 @@ fun LightLoggerApp(
                                 spots = spots,
                                 thresholds = thresholds,
                                 analyze = { repository.analyzeSession(it) },
-                                onBack = { compareSessions = null },
+                                onBack = {
+                                    compareSessions = null
+                                    selectedSessionIds = emptySet()
+                                },
                             )
 
                             resultPair != null -> {
@@ -201,7 +230,7 @@ fun LightLoggerApp(
                                     session = session,
                                     stats = stats,
                                     thresholds = thresholds,
-                                    onExportCsv = { repository.exportSessionCsv(session) },
+                                    onExportPdf = { repository.exportSessionPdf(session) },
                                     onLogAgain = {
                                         setupForSpot = spot
                                         showSetupSheet = true
@@ -252,6 +281,8 @@ fun LightLoggerApp(
                                 )
 
                                 TopTab.Settings -> SettingsScreen(
+                                    themeMode = themeMode,
+                                    onThemeModeChange = { repository.setThemeMode(it) },
                                     onDeleteAllData = { repository.deleteAllData() },
                                     onOpenDisclaimer = { showDisclaimer = true },
                                 )
