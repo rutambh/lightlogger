@@ -1,0 +1,234 @@
+# Requirements Document: Window Light Logger
+
+**Version:** 0.1 (Draft)
+**Platform:** Android (Kotlin, Jetpack Compose)
+**Reference device:** Realme X7 5G
+**Status:** Pre-development
+
+---
+
+## 1. Overview
+
+### 1.1 Purpose
+A fully offline Android app that logs ambient light (lux) at a spot over a day using the phone's light sensor, then shows the daily light curve and tells the user which plants suit that spot.
+
+### 1.2 Problem Statement
+Houseplant owners guess whether a spot has "bright indirect light" or "low light". Plant tags use vague terms, so plants fail from too little or too much light. Spot-check lux apps give one instant reading that changes through the day, so they don't answer "how much light does this window actually get?".
+
+### 1.3 Product Positioning
+- A **spot light profiler**: a time-series per location, not a single reading.
+- Plant matching is local, based on a bundled plant database.
+- Honest about the limits: lux is a human-vision measure, not the PAR that plants use.
+
+### 1.4 Goals
+1. Log lux over a configurable window (for example, sunrise to sunset).
+2. Show the day's curve, peak, total "light hours", and a simple category (low, medium, bright, direct).
+3. Compare multiple spots saved under names.
+4. Suggest suitable plants from a bundled offline database.
+5. Zero permissions, zero network, zero accounts.
+
+### 1.5 Non-Goals (v1)
+- No true PAR/PPFD measurement or claims.
+- No plant identification from photos.
+- No care reminders (watering) in v1.
+- No weather or sun-position API calls.
+- No AI/LLM features.
+
+---
+
+## 2. Target Users
+
+| Persona | Description | Needs |
+|---|---|---|
+| Plant parent | Urban apartment, 5 to 30 plants | Know where to place a new plant |
+| Grow-light hobbyist | Uses artificial lights | Check how bright a setup really is |
+| Balcony gardener | Outdoor/indoor mix | Compare spots and seasons |
+
+---
+
+## 3. Sensors and Device Constraints
+
+| Sensor | Use | Notes |
+|---|---|---|
+| Ambient light (TYPE_LIGHT) | Core measurement | Reports lux. Delivers on change, not a fixed rate |
+
+Important device constraints:
+- The light sensor sits near the top front of the phone, beside the earpiece. The phone must lie **screen up** with that area unobstructed.
+- Sensor maximum range and resolution vary by device. Read getMaximumRange() and getResolution() and clamp or warn on saturation. Direct sun may exceed the range.
+- Readings are not calibrated and vary between phones. Treat results as relative, and offer an optional user calibration factor.
+- Screen on-time affects battery. On Android 9+, background apps do not receive sensor events, which drives the logging design in section 5.2.
+- Verify the light sensor on the Realme X7 5G first.
+
+---
+
+## 4. Permissions
+
+| Permission | Required? | Notes |
+|---|---|---|
+| Runtime permissions | None | Light sensor needs none |
+| FOREGROUND_SERVICE | Avoid in v1 | Would need a notification; see 5.2 |
+| POST_NOTIFICATIONS | Avoid in v1 | Android 13+ runtime permission |
+| INTERNET | No | Do not declare |
+
+---
+
+## 5. Functional Requirements
+
+### 5.1 Spots
+- **FR-1.1** The user shall create a spot with a name (for example "South window, living room") and an optional note (direction, obstructions).
+- **FR-1.2** The user shall be able to edit, rename, and delete spots.
+- **FR-1.3** Each spot can hold multiple logging sessions (different days, seasons).
+
+### 5.2 Logging Session
+Because background sensor access is restricted and permissions are to be avoided, v1 uses a **screen-on logging mode**:
+- **FR-2.1** The user places the phone face-up at the spot, plugged in if possible, and starts a session.
+- **FR-2.2** The app shall keep the screen on and show a near-black, dimmed UI to save power and avoid light contamination from its own screen (use a very dark theme and the lowest screen brightness).
+- **FR-2.3** The app shall sample lux at a configurable interval (default 1 minute), recording the average of readings since the last sample.
+- **FR-2.4** The user shall choose a duration (1 hour, until a set time, or manual stop).
+- **FR-2.5** The app shall show the current lux and a live mini-curve, with a clear Stop button.
+- **FR-2.6** The app shall warn the user to plug in the charger when the battery is low and shall end the session safely.
+- **FR-2.7** If the app is interrupted (call, system kill), the app shall save samples already collected and mark the session as partial.
+- **FR-2.8** A short "quick spot check" mode (30 seconds, averaged) shall be available.
+
+Note: a foreground-service-based all-day mode is a candidate v1.1 feature once the notification trade-off is acceptable.
+
+### 5.3 Analysis
+- **FR-3.1** For each session the app shall compute: peak lux, average lux, hours above defined thresholds, and a category.
+- **FR-3.2** Light categories (configurable constants): Low (below about 500 lux), Medium (500 to 2,500), Bright indirect (2,500 to 10,000), Direct/very bright (above 10,000). Values are approximate and shown as such.
+- **FR-3.3** The app shall display the day curve as a line chart with shaded category bands.
+
+### 5.4 Plant Matching
+- **FR-4.1** The app shall bundle a local plant list (about 150 to 300 common houseplants) with a light requirement range per plant.
+- **FR-4.2** The app shall show plants that match the spot's category, with a "good", "ok", "poor" match label.
+- **FR-4.3** The user shall be able to search or filter the plant list by name and light need.
+- **FR-4.4** The user can mark plants as "placed at this spot" to track them (paid feature).
+
+### 5.5 Comparison
+- **FR-5.1** The app shall let the user compare two or more spots on one chart (paid feature).
+- **FR-5.2** The app shall support seasonal comparison for the same spot (for example summer vs winter session).
+
+### 5.6 Calibration (optional)
+- **FR-6.1** The user may enter a correction factor (for example, measured against a known lux meter) that scales all readings.
+- **FR-6.2** Default factor is 1.0 and the app shows a note that readings are approximate.
+
+### 5.7 Data Management
+- **FR-7.1** Export a session as CSV or an image of the chart via the system share sheet.
+- **FR-7.2** JSON backup and restore through the system file picker.
+- **FR-7.3** Delete a session, spot, or all data.
+
+---
+
+## 6. Non-Functional Requirements
+
+| ID | Requirement |
+|---|---|
+| NFR-1 | Fully offline, no network code. |
+| NFR-2 | A 12-hour session at 1-minute intervals (about 720 samples) shall fit in well under 1 MB. |
+| NFR-3 | Logging shall use a wake-safe approach (screen on flag) and not require special permissions. |
+| NFR-4 | Battery: warn that long sessions need charging. Do not poll faster than needed. |
+| NFR-5 | Cold start under 2 seconds. |
+| NFR-6 | Supports Android 8.0 (API 26) and above. |
+| NFR-7 | No analytics or third-party data-transmitting SDKs in v1. |
+| NFR-8 | Dark mode for the logging screen, light/plant-friendly theme elsewhere. |
+
+---
+
+## 7. Data Model (Room / SQLite)
+
+**Spot**
+- id (PK), name, note, createdAt
+
+**Session**
+- id (PK), spotId (FK), startTime, endTime, intervalSeconds, calibrationFactor, isPartial, category
+
+**Sample**
+- id (PK), sessionId (FK), timestamp, lux (REAL)
+
+**Plant** (bundled, read-only; ship as a prepopulated database or JSON asset)
+- id, commonName, botanicalName, minLux, maxLux, note
+
+**PlacedPlant** (paid)
+- id, spotId, plantId, addedAt
+
+---
+
+## 8. Logic Notes
+
+1. Averaging: register the listener with SENSOR_DELAY_NORMAL, accumulate readings, and write one averaged sample per interval to reduce noise and storage.
+2. Light hours: sum of sampling intervals where lux is at or above the chosen threshold.
+3. Handle sensor saturation by flagging samples at or near getMaximumRange().
+4. Category selection should use a robust statistic (for example, the median of daytime samples), not the peak alone, since brief sun patches would otherwise skew the result.
+5. Plant matching compares the spot's median daytime lux to each plant's range.
+
+---
+
+## 9. UX / Screens
+
+1. **Spots list:** cards with the latest category and mini chart.
+2. **New session setup:** choose spot, duration, interval, with a placement tip ("screen up, sensor area clear").
+3. **Live logging screen:** dark, dim, big current lux, Stop button.
+4. **Session result:** day curve with bands, key numbers, matching plants.
+5. **Plant browser:** searchable list with light needs.
+6. **Compare view (paid):** overlay chart.
+7. **Settings:** calibration factor, thresholds, export/backup, delete data, about and accuracy disclaimer.
+
+### Suggested palette
+| Role | Hex |
+|---|---|
+| Background | #F6FBF2 |
+| Primary | #4F7942 |
+| Secondary | #A7C957 |
+| Sun-curve highlight | #F2C94C |
+| Text | #2D3A2A |
+
+---
+
+## 10. Monetisation
+
+- Free: one spot, last session, quick spot check, plant list browsing.
+- One-time unlock (suggested ₹149 to ₹299): unlimited spots and history, comparison, placed-plant tracking, export.
+- Willingness to pay is the least proven of all ideas. Keep the price low and the free tier genuinely useful for reviews and word of mouth.
+
+---
+
+## 11. Validation and Testing
+
+- **Reference check:** compare readings against a dedicated lux meter (or a second phone) at several light levels; document the typical error.
+- **Placement test:** measure the effect of a phone case, tilt, and a nearby wall.
+- **Battery test:** run a 12-hour session on charger and on battery; record drain.
+- **Saturation test:** place near a bright window or outdoors and record the sensor maximum.
+- **Interruption test:** simulate a call and app kill and confirm samples persist.
+- **Plant list review:** verify requirements against at least two reputable horticultural sources.
+
+---
+
+## 12. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Lux is not PAR | Plant guidance may be imprecise | Use category language, state limitations, offer calibration |
+| Sensor accuracy varies | Inconsistent results between phones | Relative results, calibration factor |
+| Needs the phone to stay on a sill | Battery, privacy and inconvenience | Short sessions, quick check mode, charging tip |
+| Weak willingness to pay | Low revenue | Low price, free tier that drives sharing |
+| Plant dataset accuracy | Bad recommendations | Cited sources, "guide only" wording |
+
+---
+
+## 13. Milestones
+
+| Phase | Scope | Estimate |
+|---|---|---|
+| M0 | Read the light sensor, display lux and log to CSV | 1 to 2 days |
+| M1 | Session logging with averaging and Room storage | 3 to 5 days |
+| M2 | Chart, categories, key stats | 1 week |
+| M3 | Plant database and matching | 1 week |
+| M4 | Multi-spot compare, export, backup | 1 week |
+| M5 | Polish, billing, closed testing | 1 week |
+
+---
+
+## 14. Open Questions
+1. Is screen-on logging acceptable, or is a foreground-service all-day mode needed for launch?
+2. Where will the plant data come from, and what are its licensing terms?
+3. Should the paid unlock require INTERNET for Play Billing, or use a different model?
+4. How should direct-sun readings above the sensor range be shown?

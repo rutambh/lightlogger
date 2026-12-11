@@ -1,0 +1,111 @@
+name: Release to Google Play (Internal Testing)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: release-playstore-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build, Sign & Deploy (${{ matrix.flavor_name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: lite
+            flavor_name: "Light Logger Lite"
+            gradle_task: "bundleLiteRelease"
+            package_name: "com.rutambh.lux"
+            bundle_dir: "android/app/build/outputs/bundle/liteRelease"
+            artifact_name: "lightlogger-lite"
+          - flavor: pro
+            flavor_name: "Light Logger Pro"
+            gradle_task: "bundleProRelease"
+            package_name: "com.rutambh.lux.pro"
+            bundle_dir: "android/app/build/outputs/bundle/proRelease"
+            artifact_name: "lightlogger-pro"
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Calculate Dynamic Version
+        id: version
+        shell: bash
+        run: |
+          # Use GITHUB_RUN_NUMBER with base offset 99 so Run 1 -> Code 100 -> Version 1.0.0
+          RUN_NUMBER=${{ github.run_number }}
+          BASE_OFFSET=99
+          VERSION_CODE=$(( RUN_NUMBER + BASE_OFFSET ))
+
+          # Base-10 Carry Formula (100 -> 1.0.0, 109 -> 1.0.9, 110 -> 1.1.0)
+          MAJOR=$(( VERSION_CODE / 100 ))
+          MINOR=$(( (VERSION_CODE % 100) / 10 ))
+          PATCH=$(( VERSION_CODE % 10 ))
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+
+          echo "=================================================="
+          echo "CI Dynamic Versioning (${{ matrix.flavor_name }}):"
+          echo "  GITHUB_RUN_NUMBER : ${RUN_NUMBER}"
+          echo "  versionCode       : ${VERSION_CODE}"
+          echo "  versionName       : ${VERSION_NAME}"
+          echo "=================================================="
+
+          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
+          echo "VERSION_CODE=${VERSION_CODE}" >> $GITHUB_ENV
+
+      - name: Build Unsigned Android App Bundle (AAB)
+        working-directory: android
+        run: |
+          gradle :app:${{ matrix.gradle_task }} \
+            -PversionCode=${{ env.VERSION_CODE }} \
+            -PversionName=${{ env.VERSION_NAME }} \
+            --no-daemon
+
+      - name: Sign Android App Bundle
+        id: sign_app
+        uses: r0adkll/sign-android-release@v1
+        with:
+          releaseDirectory: ${{ matrix.bundle_dir }}
+          signingKeyBase64: ${{ secrets.KEYSTORE_BASE64 }}
+          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
+          alias: ${{ matrix.package_name }}
+          keyPassword: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Upload Signed AAB as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}-${{ env.VERSION_CODE }}
+          path: ${{ matrix.bundle_dir }}/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Deploy to Google Play Store (Internal Testing)
+        uses: r0adkll/upload-google-play@v1.1.3
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ matrix.package_name }}
+          releaseFiles: ${{ matrix.bundle_dir }}/*.aab
+          track: internal
+          status: completed
+          changesNotSentForReview: false

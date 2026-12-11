@@ -1,0 +1,20 @@
+reference/
+apk/
+
+# Android / Gradle local artifacts
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/build/
+android/app/build/
+
+# CI/CD Secrets & Keystores (never commit)
+.github-secrets-ready.txt
+cicd/secrets/
+*.jks
+*.keystore
+
+# Local agent session state
+.gravitas/
+
+
